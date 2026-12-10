@@ -1,3 +1,5 @@
+import type { JSX } from "react";
+
 import qrcodegen from "./codegen";
 import {
   DEFAULT_BGCOLOR,
