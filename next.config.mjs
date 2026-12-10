@@ -9,7 +9,6 @@ import("./env.mjs");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  swcMinify: true,
   output: "standalone",
   images: {
     remotePatterns: [
@@ -51,8 +50,8 @@ const nextConfig = {
       },
     ],
   },
+  serverExternalPackages: ["@prisma/client"],
   experimental: {
-    serverComponentsExternalPackages: ["@prisma/client"],
     // serverActions: {
     //   allowedOrigins: ["localhost:3000", process.env.NEXT_PUBLIC_APP_URL],
     // },
