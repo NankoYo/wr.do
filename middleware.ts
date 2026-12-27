@@ -1,17 +1,12 @@
-import { NextResponse } from "next/server";
-import { ipAddress } from "@vercel/functions";
-import { auth } from "auth";
-import { NextAuthRequest } from "next-auth/lib";
+import { NextRequest, NextResponse } from "next/server";
 
 import { siteConfig } from "./config/site";
-import { extractRealIP, getGeolocation, getUserAgent } from "./lib/geo";
+import { getClientIp, getEdgeGeolocation, getUserAgent } from "./lib/geo";
 import { extractHost } from "./lib/utils";
 
 export const config = {
   matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
 };
-
-const isVercel = process.env.VERCEL;
 
 // 门户域名配置(只保留主机名，不包含端口、协议)
 const PORTAL_DOMAIN = extractHost(
@@ -39,9 +34,11 @@ const systemRoutes = [
   "/auth",
   "/login",
   "/register",
+  "/setup",
   "/emails",
   "/link-status",
   "/password-prompt",
+  "/in-app-browser-guide",
   "/chat",
   "/manifest.json",
   "/robots.txt",
@@ -70,7 +67,7 @@ function handleBusinessDomainRedirect(hostname: string): NextResponse {
   return NextResponse.redirect(portalUrl, 302);
 }
 
-async function handleShortUrl(req: NextAuthRequest) {
+async function handleShortUrl(req: NextRequest) {
   const url = new URL(req.url);
   const pathname = url.pathname;
 
@@ -106,12 +103,12 @@ async function handleShortUrl(req: NextAuthRequest) {
   return await processShortUrl(req, slug, url);
 }
 
-async function processShortUrl(req: NextAuthRequest, slug: string, url: URL) {
+async function processShortUrl(req: NextRequest, slug: string, url: URL) {
   const headers = req.headers;
-  const ip = isVercel ? ipAddress(req) : extractRealIP(headers);
+  const ip = getClientIp(req) || "127.0.0.1";
   const ua = getUserAgent(req);
 
-  const geo = await getGeolocation(req, ip || "::1");
+  const geo = getEdgeGeolocation(req);
 
   const password = url.searchParams.get("password") || "";
 
@@ -133,6 +130,7 @@ async function processShortUrl(req: NextAuthRequest, slug: string, url: URL) {
     cpu: ua.cpu.architecture || "",
     isBot: ua.isBot,
     password,
+    userAgent: headers.get("user-agent") || "",
   };
 
   // console.log("Tracking data:", trackingData, siteConfig.url);
@@ -149,7 +147,8 @@ async function processShortUrl(req: NextAuthRequest, slug: string, url: URL) {
       302,
     );
 
-  const target = await res.json();
+  const result = await res.json();
+  const target = typeof result === "string" ? result : result?.target;
 
   if (!target || typeof target !== "string") {
     return NextResponse.redirect(
@@ -158,16 +157,16 @@ async function processShortUrl(req: NextAuthRequest, slug: string, url: URL) {
     );
   }
 
-  if (target in redirectMap) {
-    if (
-      ["PasswordRequired[0004]", "IncorrectPassword[0005]"].includes(target)
-    ) {
-      return NextResponse.redirect(
-        `${siteConfig.url}${redirectMap[target]}${slug}`,
-        302,
-      );
-    }
+  if (typeof result === "object" && result?.showGuide === true) {
+    const guideUrl = new URL("/in-app-browser-guide", siteConfig.url);
+    url.searchParams.forEach((value, key) => {
+      guideUrl.searchParams.set(key, value);
+    });
+    guideUrl.searchParams.set("slug", slug);
+    return NextResponse.redirect(guideUrl.toString(), 302);
+  }
 
+  if (target in redirectMap) {
     return NextResponse.redirect(
       `${siteConfig.url}${redirectMap[target]}${slug}`,
       302,
@@ -182,7 +181,7 @@ function extractSlug(url: string): string | null {
   return match ? match[1] : null;
 }
 
-export default auth(async (req) => {
+export default async function middleware(req: NextRequest) {
   try {
     const { pathname } = new URL(req.nextUrl);
     const hostname = req.headers.get("host") || "";
@@ -194,4 +193,4 @@ export default auth(async (req) => {
     console.error("Middleware error:", error);
     return NextResponse.redirect(siteConfig.url, 302);
   }
-});
+}

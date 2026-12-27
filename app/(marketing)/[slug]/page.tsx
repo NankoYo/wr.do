@@ -37,9 +37,7 @@ export async function generateMetadata({
 export default async function PagePage({
   params,
 }: {
-  params: Promise<{
-    slug: string;
-  }>;
+  params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
   const page = allPages.find((page) => page.slugAsParams === slug);
