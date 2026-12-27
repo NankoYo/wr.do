@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
 
+import { getInAppBrowserGuideConfig } from "@/lib/dto/domains";
 import { createUserShortUrlMeta, getUrlBySuffix } from "@/lib/dto/short-urls";
+import { completeGeolocation } from "@/lib/geo-node";
+import { isInAppBrowser } from "@/lib/in-app-browser";
 
 export async function POST(req: NextRequest) {
   try {
@@ -21,6 +24,7 @@ export async function POST(req: NextRequest) {
       cpu,
       isBot,
       password,
+      userAgent,
     } = await req.json();
 
     if (!slug || !ip) return Response.json("Missing[0000]");
@@ -48,15 +52,20 @@ export async function POST(req: NextRequest) {
       return Response.json("Expired[0001]");
     }
 
+    const geo = await completeGeolocation(
+      { city, region, country, latitude, longitude },
+      ip,
+    );
+
     await createUserShortUrlMeta({
       urlId: res.id,
       click: 1,
       ip: ip ? ip.split(",")[0] : "127.0.0.1",
-      city,
-      region,
-      country,
-      latitude,
-      longitude,
+      city: geo.city ?? null,
+      region: geo.region ?? null,
+      country: geo.country ?? null,
+      latitude: geo.latitude ?? null,
+      longitude: geo.longitude ?? null,
       referer,
       lang,
       device,
@@ -66,7 +75,32 @@ export async function POST(req: NextRequest) {
       cpu,
       isBot,
     });
-    return Response.json(res.target);
+    // Crawlers must always be redirected, otherwise link previews break.
+    if (isBot) return Response.json(res.target);
+
+    if (!isInAppBrowser(userAgent)) return Response.json(res.target);
+
+    if (res.inAppBrowserGuideOverride === false) {
+      return Response.json(res.target);
+    }
+
+    if (res.inAppBrowserGuideOverride === true) {
+      return Response.json({
+        target: res.target,
+        showGuide: true,
+      });
+    }
+
+    const domainConfig = await getInAppBrowserGuideConfig(res.prefix);
+
+    if (!domainConfig?.in_app_browser_guide_enabled) {
+      return Response.json(res.target);
+    }
+
+    return Response.json({
+      target: res.target,
+      showGuide: true,
+    });
   } catch (error) {
     return Response.json("Error[0003]");
   }

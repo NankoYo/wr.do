@@ -14,12 +14,10 @@ import { Metadata } from "next";
 import { constructMetadata, getBlurDataURL } from "@/lib/utils";
 
 interface DocPageProps {
-  params: Promise<{
-    slug: string[];
-  }>;
+  params: Promise<{ slug?: string[] }>;
 }
 
-async function getDocFromParams(params) {
+async function getDocFromParams(params: Awaited<DocPageProps["params"]>) {
   const slug = params.slug?.join("/") || "";
   const doc = allDocs.find((doc) => doc.slugAsParams === slug);
 
@@ -43,9 +41,7 @@ export async function generateMetadata({
   });
 }
 
-export async function generateStaticParams(): Promise<
-  Awaited<DocPageProps["params"]>[]
-> {
+export async function generateStaticParams(): Promise<{ slug: string[] }[]> {
   return allDocs.map((doc) => ({
     slug: doc.slugAsParams.split("/"),
   }));
